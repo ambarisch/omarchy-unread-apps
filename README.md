@@ -11,7 +11,8 @@ Click the icon to focus the app. When nothing is unread, it takes no space.
 - **Any web app whose window title starts with a count**, like `(3) Discord`,
   shown with its app icon. Hover for the count.
 
-Apps must run as web apps (their own window, as Omarchy's web apps do) in
+Apps must run in their own window, either as Omarchy web apps or installed from
+the browser (⋮ → Cast, save and share → Install page as app), in
 Chrome, Chromium, Brave, Edge, Vivaldi or Opera. Only Chrome has been tested so
 far; reports about the others are welcome. No browser extension is needed.
 
@@ -37,14 +38,18 @@ Needs `/usr/bin/python3`, which Omarchy includes.
 ## Privacy
 
 The plugin makes no network requests. It reads the titles of web app windows,
-and reads (never writes) the `Favicons` database in your browser's profile,
-looking up only the pages listed in `apps.json`.
+and reads (never writes) two things in your browser's profile:
+
+- the `Favicons` database, looking up only the pages listed in `apps.json`
+- the `Sessions/Apps_*` files, to learn which site each installed app is
 
 ## Limits
 
 - Only open web apps get an icon.
+- A newly installed app can take a few seconds to be recognised.
 - Counts read from the favicon cache can lag by 10 to 20 seconds.
-- A browser update that changes the cache's layout would break those counts.
+- A browser update that changes the layout of the cache or session files would
+  break what is read from them.
 - WhatsApp does not count reactions in its icon, so they don't show here.
 - Gmail's title is only understood in English. In other languages its count
   comes from the cache, with the lag above.

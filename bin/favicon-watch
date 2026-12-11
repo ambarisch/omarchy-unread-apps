@@ -1,20 +1,28 @@
 #!/usr/bin/python3
-"""Print the favicons browsers have cached for the pages listed in apps.json.
+"""Print what Unread Apps needs from the browsers' profiles.
 
-One JSON line, {browser: {host: {url, icon}}}, at start and whenever it
-changes. `browser` is the prefix of that browser's web app window names.
+One JSON line at start and whenever it changes:
+
+  {"icons": {browser: {host: {url, icon}}},   favicons of the pages in apps.json
+   "apps":  {browser: {app id: host}}}        which site each installed app is
+
+`browser` is the prefix of that browser's web app window names.
 """
 
 import base64
+import glob
 import json
 import os
+import re
 import sqlite3
+import struct
 import sys
 import time
 import urllib.parse
 
 APPS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "apps.json")
 MAX_ICON_BYTES = 64 * 1024
+MAX_SESSION_BYTES = 16 * 1024 * 1024
 INTERVAL = 2
 
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -73,6 +81,83 @@ def read(path, pages):
         db.close()
 
 
+def read_apps(path):
+    """Return {app id: host} for the installed apps in a session file.
+
+    The file is "SNSS", a version, then records of uint16 size, uint8 command
+    and payload. A record cut short, as during a write, ends the reading.
+    """
+    with open(path, "rb") as file:
+        data = file.read(MAX_SESSION_BYTES)
+    if data[:4] != b"SNSS":
+        raise ValueError("not a session file")
+    app_of_window = {}
+    window_of_tab = {}
+    first_page = {}  # tab -> (history index, address)
+    at = 8
+    while at + 3 <= len(data):
+        (size,) = struct.unpack_from("<H", data, at)
+        at += 2
+        if size == 0 or at + size > len(data):
+            break
+        command, payload = data[at], data[at + 1 : at + size]
+        at += size
+        try:
+            if command == 15:  # window has app name
+                window, length = struct.unpack_from("<ii", payload, 4)
+                name = payload[12 : 12 + length].decode("ascii")
+                match = re.fullmatch(r"_crx_([a-p]{32})", name)
+                if match:
+                    app_of_window[window] = match[1]
+            elif command == 0:  # tab is in window
+                window, tab = struct.unpack_from("<ii", payload)
+                window_of_tab[tab] = window
+            elif command == 6:  # tab visited address
+                tab, index, length = struct.unpack_from("<iii", payload, 4)
+                address = payload[16 : 16 + length].decode("utf-8")
+                if tab not in first_page or index < first_page[tab][0]:
+                    first_page[tab] = (index, address)
+        except (struct.error, UnicodeDecodeError):
+            continue
+    found = {}
+    for tab, window in window_of_tab.items():
+        app = app_of_window.get(window)
+        if app and tab in first_page:
+            # The first page, so browsing elsewhere doesn't rename the app.
+            address = urllib.parse.urlsplit(first_page[tab][1])
+            if address.scheme in ("http", "https") and address.hostname:
+                found.setdefault(app, address.hostname)
+    return found
+
+
+def update_apps(config, apps, seen):
+    """Add to `apps`, {browser: {app id: host}}, from changed session files.
+
+    `seen` maps a session file to when it was modified. Nothing learned is
+    forgotten, since the browser deletes old session files.
+    """
+    for browser, folders in BROWSERS.items():
+        for folder in folders:
+            sessions = os.path.join(config, folder, "Default", "Sessions")
+            files = []
+            for path in glob.glob(os.path.join(glob.escape(sessions), "Apps_*")):
+                try:
+                    files.append((os.stat(path).st_mtime_ns, path))
+                except FileNotFoundError:
+                    continue
+            for modified, path in sorted(files):  # newest last, so it wins
+                if seen.get(path) == modified:
+                    continue
+                try:
+                    found = read_apps(path)
+                except (OSError, ValueError) as error:
+                    report(f"{path}: {error}")
+                    continue
+                seen[path] = modified
+                if found:
+                    apps.setdefault(browser, {}).update(found)
+
+
 def snapshot(config, pages, known):
     """Return {browser: {host: {url, icon}}}, rereading only changed databases.
 
@@ -110,13 +195,17 @@ def main():
     pages = load_pages()
     parent = os.getppid()
     known = {}
+    apps = {}
+    seen = {}
     last = None
     while os.getppid() == parent:
-        current = snapshot(config, pages, known)
+        icons = snapshot(config, pages, known)
         if not known:
             report("no browser favicon cache found yet")
+        update_apps(config, apps, seen)
+        current = json.dumps({"icons": icons, "apps": apps})
         if current != last:
-            print(json.dumps(current), flush=True)
+            print(current, flush=True)
             last = current
         time.sleep(INTERVAL)
 

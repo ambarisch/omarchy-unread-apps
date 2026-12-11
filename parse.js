@@ -2,12 +2,24 @@
 // one app lives in apps.json; each function takes that app's entry as `rule`,
 // undefined for an app that has none.
 
-// "brave-mail.google.com__-Default" -> { browser: "brave", host: "mail.google.com" },
-// or null for a window that is not a web app in the default profile. Chromium
-// and Google Chrome both use "chrome".
-function parseAppId(appId) {
-  var match = /^(chrome|brave|msedge|vivaldi|opera)-(.+?)__.*-Default$/.exec(String(appId || ""))
-  return match ? { browser: match[1], host: match[2] } : null
+// What a window name says about the web app in it, or null for any other
+// window. Only the default profile counts. Chromium and Google Chrome both use
+// "chrome".
+//   "brave-mail.google.com__-Default" -> { browser: "brave", host: "mail.google.com" }
+//   "chrome-<32 letters>-Default"     -> { browser: "chrome", appId: "<32 letters>" }
+function parseAppId(name) {
+  var text = String(name || "")
+  var opened = /^(chrome|brave|msedge|vivaldi|opera)-(.+?)__.*-Default$/.exec(text)
+  if (opened) return { browser: opened[1], host: opened[2] }
+  var installed = /^(chrome|brave|msedge|vivaldi|opera)-([a-p]{32})-Default$/.exec(text)
+  return installed ? { browser: installed[1], appId: installed[2] } : null
+}
+
+// An installed app's window can put the app's name before the page's title.
+function pageTitle(title, appName) {
+  var text = String(title || "")
+  var prefix = appName ? appName + " - " : ""
+  return prefix && text.indexOf(prefix) === 0 ? text.slice(prefix.length) : text
 }
 
 function number(digits) {
@@ -63,5 +75,5 @@ function step(previous, rule, titles, cachedUrl) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { parseAppId: parseAppId, titleCount: titleCount, iconCount: iconCount, step: step }
+  module.exports = { parseAppId: parseAppId, pageTitle: pageTitle, titleCount: titleCount, iconCount: iconCount, step: step }
 }

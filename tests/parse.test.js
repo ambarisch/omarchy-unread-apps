@@ -1,6 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert")
-const { parseAppId, titleCount, iconCount, step } = require("../parse.js")
+const { parseAppId, pageTitle, titleCount, iconCount, step } = require("../parse.js")
 
 const apps = require("../apps.json")
 
@@ -12,9 +12,18 @@ test("web app window names", () => {
   assert.deepEqual(parseAppId("chrome-mail.google.com__-Default"), { browser: "chrome", host: "mail.google.com" })
   assert.deepEqual(parseAppId("brave-web.whatsapp.com__-Default"), { browser: "brave", host: "web.whatsapp.com" })
   assert.deepEqual(parseAppId("msedge-discord.com__channels_@me-Default"), { browser: "msedge", host: "discord.com" })
+  assert.deepEqual(parseAppId("chrome-fmgjjmmmlfnkbppncabfkddbjimcfncm-Default"), { browser: "chrome", appId: "fmgjjmmmlfnkbppncabfkddbjimcfncm" })
+  assert.equal(parseAppId("chrome-tooshort-Default"), null)
   assert.equal(parseAppId("google-chrome"), null)
   assert.equal(parseAppId("brave-browser"), null)
   assert.equal(parseAppId("foot"), null)
+})
+
+test("an installed app's name is dropped from its title", () => {
+  assert.equal(pageTitle("Gmail - Inbox (2) - a@b.com - Gmail", "Gmail"), "Inbox (2) - a@b.com - Gmail")
+  assert.equal(pageTitle("Chat - (3) Chat", "Chat"), "(3) Chat")
+  assert.equal(pageTitle("WhatsApp Web", "WhatsApp Web"), "WhatsApp Web")
+  assert.equal(pageTitle("(3) Chat", ""), "(3) Chat")
 })
 
 test("gmail titles", () => {

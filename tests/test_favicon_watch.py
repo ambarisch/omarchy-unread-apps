@@ -2,6 +2,7 @@ import importlib.machinery
 import importlib.util
 import os
 import sqlite3
+import struct
 import sys
 import tempfile
 import unittest
@@ -75,6 +76,56 @@ class ReadTest(unittest.TestCase):
                 "web.whatsapp.com": "https://web.whatsapp.com/",
             },
         )
+
+
+GMAIL_ID = "fmgjjmmmlfnkbppncabfkddbjimcfncm"
+
+
+def record(command, payload):
+    return struct.pack("<HB", len(payload) + 1, command) + payload
+
+
+def session(window, tab, app_name, addresses):
+    """A session file with one window holding one tab with this history."""
+    name = app_name.encode()
+    data = b"SNSS" + struct.pack("<i", 3)
+    data += record(15, struct.pack("<Iii", 0, window, len(name)) + name)
+    data += record(0, struct.pack("<ii", window, tab))
+    for index, address in enumerate(addresses):
+        url = address.encode()
+        data += record(6, struct.pack("<Iiii", 0, tab, index, len(url)) + url)
+    return data
+
+
+class AppsTest(unittest.TestCase):
+    def write(self, folder, data, name="Apps_1"):
+        path = os.path.join(folder, name)
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(data)
+        return path
+
+    def test_maps_app_id_to_the_host_it_opened_at(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = session(1, 2, "_crx_" + GMAIL_ID, ["https://mail.google.com/mail/", "https://example.com/"])
+            self.assertEqual(watch.read_apps(self.write(folder, data)), {GMAIL_ID: "mail.google.com"})
+
+    def test_cut_off_file_keeps_what_was_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = session(1, 2, "_crx_" + GMAIL_ID, ["https://mail.google.com/"])
+            path = self.write(folder, data + struct.pack("<HB", 500, 6))
+            self.assertEqual(watch.read_apps(path), {GMAIL_ID: "mail.google.com"})
+
+    def test_remembers_apps_after_their_session_file_is_gone(self):
+        with tempfile.TemporaryDirectory() as config:
+            sessions = os.path.join(config, "google-chrome/Default/Sessions")
+            path = self.write(sessions, session(1, 2, "_crx_" + GMAIL_ID, ["https://mail.google.com/"]))
+            apps, seen = {}, {}
+            watch.update_apps(config, apps, seen)
+            os.remove(path)
+            self.write(sessions, b"not a session", "Apps_2")
+            watch.update_apps(config, apps, seen)
+            self.assertEqual(apps, {"chrome": {GMAIL_ID: "mail.google.com"}})
 
 
 if __name__ == "__main__":

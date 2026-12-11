@@ -14,24 +14,30 @@ Item {
 
   // [{ key, name, count, icon }]
   property var items: []
-  // Favicons from the browsers' caches: { browser: { host: { url, icon } } }.
+  // From bin/favicon-watch:
+  //   { icons: { browser: { host: { url, icon } } }, apps: { browser: { appId: host } } }
   property var cache: ({})
   // Last state of each open app, for Parse.step.
   property var states: ({})
   // Per-app rules from apps.json, by host.
   property var rules: ({})
 
-  // Open web app windows. Reading the titles here keeps this current.
+  // Open web app windows, one entry per site and browser. An installed app
+  // whose site isn't known yet goes by its id, and has no rules or favicon.
+  // Reading the titles here keeps this current.
   readonly property var apps: {
     var out = {}
+    var installed = root.cache.apps || {}
     var windows = ToplevelManager.toplevels.values
     for (var i = 0; i < windows.length; i++) {
       var id = Parse.parseAppId(windows[i].appId)
       if (!id) continue
-      var key = id.browser + " " + id.host
-      if (!out[key]) out[key] = { browser: id.browser, host: id.host, windows: [], titles: [] }
+      var host = id.host || (installed[id.browser] || {})[id.appId] || ""
+      var entry = id.appId ? root.entryByClass(windows[i].appId) : root.entryByHost(host)
+      var key = id.browser + " " + (host || id.appId)
+      if (!out[key]) out[key] = { browser: id.browser, host: host, entry: entry, windows: [], titles: [] }
       out[key].windows.push(windows[i])
-      out[key].titles.push(windows[i].title)
+      out[key].titles.push(id.appId && entry ? Parse.pageTitle(windows[i].title, entry.name) : windows[i].title)
     }
     return out
   }
@@ -44,7 +50,16 @@ Item {
     return decodeURIComponent(String(Qt.resolvedUrl(name)).replace(/^file:\/\//, ""))
   }
 
-  function entryFor(host) {
+  // The launcher entry of an installed app names its window exactly.
+  function entryByClass(name) {
+    var entries = DesktopEntries.applications.values
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].startupClass === name) return entries[i]
+    }
+    return null
+  }
+
+  function entryByHost(host) {
     var marker = "-" + host + "__"
     var entries = DesktopEntries.applications.values
     for (var i = 0; i < entries.length; i++) {
@@ -67,11 +82,11 @@ Item {
       var key = keys[i]
       var app = root.apps[key]
       var rule = root.rules[app.host]
-      var cached = (root.cache[app.browser] || {})[app.host]
+      var cached = ((root.cache.icons || {})[app.browser] || {})[app.host]
       var state = Parse.step(root.states[key], rule, app.titles, cached ? cached.url : "")
       nextStates[key] = state
       if (state.count <= 0) continue
-      var entry = root.entryFor(app.host)
+      var entry = app.entry
       // The app's own favicon, as it is. Where there is none with a count in
       // it (other apps, or the cache not caught up yet): the app icon.
       var favicon = cached && Parse.iconCount(rule, cached.url) > 0 ? cached.icon : ""
