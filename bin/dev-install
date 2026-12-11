@@ -1,0 +1,16 @@
+#!/bin/bash
+# For development: link this checkout into Omarchy and put the widget on the bar.
+set -euo pipefail
+
+id=ambarisch.unread-apps
+source_dir=$(cd "$(dirname "$0")/.." && pwd)
+target="$HOME/.config/omarchy/plugins/$id"
+
+if [[ -e $target && ! -L $target ]]; then
+  echo "$target exists and is not a link; not replacing it" >&2
+  exit 1
+fi
+ln -sfn "$source_dir" "$target"
+omarchy-shell shell rescanPlugins
+omarchy plugin enable "$id"
+omarchy bar put "$id" --section right

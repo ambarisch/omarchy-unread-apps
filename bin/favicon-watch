@@ -1,0 +1,125 @@
+#!/usr/bin/python3
+"""Print the favicons browsers have cached for the pages listed in apps.json.
+
+One JSON line, {browser: {host: {url, icon}}}, at start and whenever it
+changes. `browser` is the prefix of that browser's web app window names.
+"""
+
+import base64
+import json
+import os
+import sqlite3
+import sys
+import time
+import urllib.parse
+
+APPS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "apps.json")
+MAX_ICON_BYTES = 64 * 1024
+INTERVAL = 2
+
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+# Window name prefix -> profile folders of the browsers that use it.
+BROWSERS = {
+    "chrome": ["google-chrome", "chromium", "net.imput.helium"],
+    "brave": ["BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Origin"],
+    "msedge": ["microsoft-edge"],
+    "vivaldi": ["vivaldi"],
+    "opera": ["opera"],
+}
+
+reported = set()
+
+
+def report(message):
+    """Log a problem once, however often it recurs."""
+    if message not in reported:
+        reported.add(message)
+        print(f"favicon-watch: {message}", file=sys.stderr, flush=True)
+
+
+def load_pages(path=APPS):
+    """Return {host: page address} for the apps that name a page."""
+    with open(path, encoding="utf-8") as file:
+        return {host: rule["page"] for host, rule in json.load(file).items() if rule.get("page")}
+
+
+def read(path, pages):
+    """Return {host: {url, icon}} for the pages found in the database."""
+    # The browser holds a lock on the file; immutable reads it without asking.
+    uri = "file:" + urllib.parse.quote(path) + "?immutable=1"
+    db = sqlite3.connect(uri, uri=True)
+    try:
+        found = {}
+        for host, page in pages.items():
+            row = db.execute(
+                "select f.id, f.url from icon_mapping m join favicons f on f.id = m.icon_id"
+                " where m.page_url = ? and f.icon_type = 1 order by m.id desc limit 1",
+                (page,),
+            ).fetchone()
+            if not row:
+                continue
+            bitmap = db.execute(
+                "select image_data from favicon_bitmaps where icon_id = ?"
+                " and length(image_data) between 1 and ? order by width desc limit 1",
+                (row[0], MAX_ICON_BYTES),
+            ).fetchone()
+            icon = ""
+            if bitmap:
+                icon = "data:image/png;base64," + base64.b64encode(bitmap[0]).decode("ascii")
+            found[host] = {"url": row[1], "icon": icon}
+        return found
+    finally:
+        db.close()
+
+
+def snapshot(config, pages, known):
+    """Return {browser: {host: {url, icon}}}, rereading only changed databases.
+
+    `known` maps a database path to (modified, found) and is updated in place.
+    Where two browsers share a prefix, the one written to last wins.
+    """
+    result = {}
+    for browser, folders in BROWSERS.items():
+        databases = []
+        for folder in folders:
+            path = os.path.join(config, folder, "Default", "Favicons")
+            try:
+                modified = os.stat(path).st_mtime_ns
+                before = known.get(path, (None, {}))
+                if modified != before[0]:
+                    # A read during a write can fail or miss rows, so what was
+                    # known before is kept.
+                    known[path] = (modified, {**before[1], **read(path, pages)})
+            except FileNotFoundError:
+                continue
+            except (OSError, sqlite3.Error) as error:
+                report(f"{path}: {error}")
+            if path in known:
+                databases.append(known[path])
+        merged = {}
+        for _, found in sorted(databases, key=lambda database: database[0]):
+            merged.update(found)
+        if merged:
+            result[browser] = merged
+    return result
+
+
+def main():
+    config = sys.argv[1] if len(sys.argv) > 1 else CONFIG
+    pages = load_pages()
+    parent = os.getppid()
+    known = {}
+    last = None
+    while os.getppid() == parent:
+        current = snapshot(config, pages, known)
+        if not known:
+            report("no browser favicon cache found yet")
+        if current != last:
+            print(json.dumps(current), flush=True)
+            last = current
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,12 @@
+{
+  "mail.google.com": {
+    "page": "https://mail.google.com/mail/u/0/",
+    "title": "^Inbox(?: \\(([\\d,]+)\\))? - \\S+@\\S+ - ",
+    "iconCount": "/unreadcountfavicon/\\d+/(\\d+)\\.png"
+  },
+  "web.whatsapp.com": {
+    "page": "https://web.whatsapp.com/",
+    "iconCount": "/favicon/1x/f(\\d+)/",
+    "iconClear": "/favicon/1x/favicon/"
+  }
+}
