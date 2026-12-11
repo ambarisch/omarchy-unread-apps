@@ -2,7 +2,7 @@
   "mail.google.com": {
     "page": "https://mail.google.com/mail/u/0/",
     "title": "^Inbox(?: \\(([\\d,]+)\\))? - \\S+@\\S+ - ",
-    "iconCount": "/unreadcountfavicon/\\d+/(\\d+)\\.png"
+    "iconCount": "/unreadcountfavicon/\\d+/(\\d+)(?:_2x)?\\.png"
   },
   "web.whatsapp.com": {
     "page": "https://web.whatsapp.com/",

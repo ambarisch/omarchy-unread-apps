@@ -34,6 +34,8 @@ test("other titles", () => {
 test("favicon addresses", () => {
   assert.equal(iconCount(GMAIL, icon(0)), 0)
   assert.equal(iconCount(GMAIL, icon(2)), 2)
+  assert.equal(iconCount(GMAIL, icon("4_2x")), 4)
+  assert.equal(iconCount(GMAIL, icon("0_2x")), 0)
   assert.equal(iconCount(WA, "https://web.whatsapp.com/favicon/1x/f02/v4/"), 2)
   assert.equal(iconCount(WA, "https://web.whatsapp.com/favicon/1x/favicon/v4/"), 0)
   assert.equal(iconCount(undefined, "https://calendar.google.com/favicons_2026/calendar_11_32.ico"), null)
